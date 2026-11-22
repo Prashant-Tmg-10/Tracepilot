@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+    TEST_DATABASE_URL: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
