@@ -3,6 +3,8 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 from app.database.base import Base
+from app.jobs.models import Job
+from app.attempts.models import JobAttempt
 from app.database.connection import settings
 
 from alembic import context

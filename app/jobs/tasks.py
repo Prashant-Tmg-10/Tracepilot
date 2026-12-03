@@ -4,12 +4,13 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from app.celery_app import celery_app
+from app.celery_app import celery_app, get_worker_id
 from app.database.connection import SessionLocal
 from app.jobs.models import Job
 from app.jobs.enum import Jobstatus
 from app.attempts.models import JobAttempt
 from app.attempts.enum import AttemptStatus
+from datetime import datetime, timezone, timedelta
 
 
 def execute_job(input_data: dict) -> dict:
@@ -27,9 +28,14 @@ def execute_job(input_data: dict) -> dict:
     }
 
 
+
 @celery_app.task
 def process_job(job_id: str):
-    # Phase 1: Claim the job and create an attempt.
+    worker_id=get_worker_id()
+
+    if worker_id is None:
+        raise RuntimeError("Worker ID has not been initilaized")
+    
     db = SessionLocal()
 
     try:
@@ -52,10 +58,19 @@ def process_job(job_id: str):
         job.status = Jobstatus.PROCESSING
         job.attempt_count = attempt_number
 
+        now=datetime.now(timezone.utc)
+        job.worker_id=worker_id
+        job.fencing_token +=1
+        job.last_heartbeat_at=now
+        job.lease_expires_at = now + timedelta(seconds=30)
+
         attempt = JobAttempt(
             job_id=job.id,
             attempt_number=attempt_number,
-            status=AttemptStatus.RUNNING
+            status=AttemptStatus.RUNNING,
+            worker_id=worker_id,
+            fencing_token=job.fencing_token
+
         )
 
         db.add(attempt)

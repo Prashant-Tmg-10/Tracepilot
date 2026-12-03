@@ -15,6 +15,7 @@ from app.database.base import Base
 from app.jobs.enum import Jobstatus
 from typing import TYPE_CHECKING
 
+
 if TYPE_CHECKING:
     from app.attempts.models import JobAttempt
 
@@ -62,7 +63,7 @@ class Job(Base):
         nullable=False,
         default=lambda: datetime.now(timezone.utc)
     )
-
+ 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -73,4 +74,27 @@ class Job(Base):
     attempts: Mapped[list["JobAttempt"]] = relationship(
         "JobAttempt",
         back_populates="job"
+    )
+
+    worker_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True
+
+    )
+
+    
+    last_heartbeat_at: Mapped[datetime | None]=mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    lease_expires_at: Mapped[datetime | None]=mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    fencing_token: Mapped[int]=mapped_column(
+        Integer,
+        nullable=False,
+        default=0
     )

@@ -79,3 +79,14 @@ class JobAttempt(Base):
         "Job",
         back_populates="attempts"
     )
+
+    worker_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True
+    )
+
+    fencing_token:Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+
+    )
