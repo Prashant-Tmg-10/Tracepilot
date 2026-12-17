@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.ai_operations.models import AIOperation
 from app.jobs.enum import Jobstatus
 from typing import TYPE_CHECKING
 
@@ -97,4 +98,9 @@ class Job(Base):
         Integer,
         nullable=False,
         default=0
+    )
+
+    ai_operations:Mapped[list["AIOperation"]]=relationship(
+        "AIOperation",
+        back_populates="job"
     )
