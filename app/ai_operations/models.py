@@ -14,6 +14,7 @@ from app.database.base import Base
 from app.ai_operations.enum import AIOperationStatus
 
 from typing import TYPE_CHECKING
+from sqlalchemy.dialects.postgresql import JSONB
 
 if TYPE_CHECKING:
     from app.jobs.models import Job
@@ -56,6 +57,12 @@ class AIOperation(Base):
         String(255),
         nullable=True
     )
+
+    result: Mapped[dict | None] = mapped_column(
+    JSONB,
+    nullable=True,
+    )
+
 
     created_at:Mapped[datetime]=mapped_column(
         DateTime(timezone=True),
