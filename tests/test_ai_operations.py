@@ -6,7 +6,8 @@ import pytest
 from app.ai_operations.service import (
     create_operation,
     get_operation_by_idempotency_key,
-    get_or_create_operations
+    get_or_create_operation,
+    execute_operation
 )
 
 
@@ -145,14 +146,14 @@ def test_get_or_create_reuses_existing_operation(db_session):
     db_session.add(job)
     db_session.flush()
 
-    first = get_or_create_operations(
+    first = get_or_create_operation(
         db=db_session,
         job_id=job.id,
         operation_type="document_summarize",
         idempotency_key="reuse-summary-001",
     )
 
-    second = get_or_create_operations(
+    second = get_or_create_operation(
         db=db_session,
         job_id=job.id,
         operation_type="document_summarize",
@@ -180,3 +181,251 @@ def test_ai_operation_saves_result(db_session):
 
     assert operation.result == {"text": "A short summary."}
     assert operation.status == AIOperationStatus.SUCCEEDED
+
+
+def test_execute_operation_returns_save_result(db_session):
+    job=Job(input_data={"Text":"Summarize this document"})
+    db_session.add(job)
+    db_session.flush()
+
+    key=f"{job.id}:summarize:v1"
+
+    operation=create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key
+    )
+
+    operation.status=AIOperationStatus.SUCCEEDED
+    operation.result={"text":"previously generated summary"}
+
+    db_session.commit()
+
+    result=execute_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key
+
+    )
+
+    assert result=={"text":"previously generated summary"}
+
+
+
+def test_unknown_ai_test_result(db_session):
+    job=Job(input_data={"Text":"Summarize all document"})
+    db_session.add(job)
+    db_session.flush()
+
+    operation=create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key="job-0001"
+    )
+
+    operation.status=AIOperationStatus.UNKNOWN
+    db_session.commit()
+
+    assert operation.status==AIOperationStatus.UNKNOWN
+
+    with pytest.raises(RuntimeError,match="unknown"):
+        execute_operation(
+            db=db_session,
+            job_id=job.id,
+            operation_type="summarize",
+            idempotency_key="job-0001"
+        )
+
+
+
+
+from types import SimpleNamespace
+
+
+def test_pending_operation_calls_provider_and_saves_result(
+    db_session, monkeypatch
+):
+    job = Job(input_data={"text": "Summarize this document"})
+
+    db_session.add(job)
+    db_session.flush()
+
+    key = f"{job.id}:summarize:v1"
+
+    operation = create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key,
+    )
+
+    calls = []
+
+    class FakeGeminiProvider:
+        def submit_operation(
+            self, input_data, operation_type, idempotency_key
+        ):
+            calls.append({
+                "input_data": input_data,
+                "operation_type": operation_type,
+                "idempotency_key": idempotency_key,
+            })
+
+            return SimpleNamespace(
+                provider_request_id=None,
+                status=AIOperationStatus.SUCCEEDED,
+                result={"text": "This is the generated summary."},
+            )
+
+    monkeypatch.setattr(
+        "app.ai_operations.service.GeminiProvider",
+        FakeGeminiProvider,
+    )
+
+    result = execute_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key,
+    )
+
+    assert result == {"text": "This is the generated summary."}
+    assert operation.status == AIOperationStatus.SUCCEEDED
+    assert operation.result == {"text": "This is the generated summary."}
+
+    assert len(calls) == 1
+    assert calls[0]["input_data"] == {
+        "text": "Summarize this document"
+    }
+
+
+def test_provider_failure_marks_operation_failed(db_session, monkeypatch):
+    job = Job(input_data={"text": "Summarize this document"})
+
+    db_session.add(job)
+    db_session.flush()
+
+    key = f"{job.id}:summarize:v2"
+
+    operation = create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key,
+    )
+
+    class FakeGeminiProvider:
+        def submit_operation(
+            self, input_data, operation_type, idempotency_key
+        ):
+            return SimpleNamespace(
+                provider_request_id="fake-request-001",
+                status=AIOperationStatus.FAILED,
+                result=None,
+            )
+
+    monkeypatch.setattr(
+        "app.ai_operations.service.GeminiProvider",
+        FakeGeminiProvider,
+    )
+
+    with pytest.raises(RuntimeError, match="AI provider operation failed"):
+        execute_operation(
+            db=db_session,
+            job_id=job.id,
+            operation_type="summarize",
+            idempotency_key=key,
+        )
+
+    db_session.refresh(operation)
+
+    assert operation.status == AIOperationStatus.FAILED
+    assert operation.provider_request_id == "fake-request-001"
+    assert operation.result is None
+
+
+def test_provider_unknown_marks_operation_unknown(db_session, monkeypatch):
+    job = Job(input_data={"text": "Summarize this document"})
+
+    db_session.add(job)
+    db_session.flush()
+
+    key = f"{job.id}:summarize:v3"
+
+    operation = create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key,
+    )
+
+    class FakeGeminiProvider:
+        def submit_operation(
+            self, input_data, operation_type, idempotency_key
+        ):
+            return SimpleNamespace(
+                provider_request_id="fake-request-unknown-001",
+                status=AIOperationStatus.UNKNOWN,
+                result=None,
+            )
+
+    monkeypatch.setattr(
+        "app.ai_operations.service.GeminiProvider",
+        FakeGeminiProvider,
+    )
+
+    with pytest.raises(RuntimeError, match="unknown"):
+        execute_operation(
+            db=db_session,
+            job_id=job.id,
+            operation_type="summarize",
+            idempotency_key=key,
+        )
+
+    db_session.refresh(operation)
+
+    assert operation.status == AIOperationStatus.UNKNOWN
+    assert operation.provider_request_id == "fake-request-unknown-001"
+    assert operation.result is None
+
+
+def test_provider_exception_marks_operation_unknown(db_session, monkeypatch):
+    job = Job(input_data={"text": "Summarize this document"})
+
+    db_session.add(job)
+    db_session.flush()
+
+    key = f"{job.id}:summarize:v4"
+
+    operation = create_operation(
+        db=db_session,
+        job_id=job.id,
+        operation_type="summarize",
+        idempotency_key=key,
+    )
+
+    class FakeGeminiProvider:
+        def submit_operation(
+            self, input_data, operation_type, idempotency_key
+        ):
+            raise TimeoutError("Provider request timed out")
+
+    monkeypatch.setattr(
+        "app.ai_operations.service.GeminiProvider",
+        FakeGeminiProvider,
+    )
+
+    with pytest.raises(TimeoutError, match="timed out"):
+        execute_operation(
+            db=db_session,
+            job_id=job.id,
+            operation_type="summarize",
+            idempotency_key=key,
+        )
+
+    db_session.refresh(operation)
+
+    assert operation.status == AIOperationStatus.UNKNOWN

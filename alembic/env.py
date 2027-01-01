@@ -6,6 +6,7 @@ from app.database.base import Base
 from app.jobs.models import Job
 from app.attempts.models import JobAttempt
 from app.database.connection import settings
+from app.ai_operations.models import AIOperation
 
 from alembic import context
 

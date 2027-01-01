@@ -124,7 +124,7 @@ def test_expired_job_can_be_recovered(
     db_session.add(job)
     db_session.commit()
     db_session.refresh(job)
-    print("JOB STATUS:", job.status)
+    '''print("JOB STATUS:", job.status)
     print("LEASE EXPIRATION:", job.lease_expires_at)
     print("CURRENT TIME:", datetime.now(timezone.utc))
     print(
@@ -133,7 +133,8 @@ def test_expired_job_can_be_recovered(
         job.lease_expires_at <= datetime.now(timezone.utc)
         if job.lease_expires_at is not None
         else "LEASE IS NONE"
-    )
+    )'''
+
 
 
 
@@ -155,7 +156,7 @@ def test_expired_job_can_be_recovered(
     )
 
     result = process_job.run(str(job.id))
-    print("RECOVERY TEST RESULT:", result)
+    #print("RECOVERY TEST RESULT:", result)
 
     db_session.expire_all()
 

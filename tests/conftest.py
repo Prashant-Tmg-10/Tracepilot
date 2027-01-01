@@ -17,7 +17,7 @@ from app.main import app
 # Import models so SQLAlchemy registers their tables
 from app.jobs.models import Job
 from app.attempts.models import JobAttempt
-
+from app.ai_operations.models import AIOperation
 
 test_engine = create_engine(
     settings.TEST_DATABASE_URL
@@ -44,7 +44,7 @@ def db_session():
 
 
 @pytest.fixture
-def configure_test_session():
+def configure_test_session(db_session):
     SessionLocal.configure(bind=test_engine)
 
     yield
